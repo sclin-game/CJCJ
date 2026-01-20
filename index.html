@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A4 紙本數獨產生器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+            body {
+                background-color: white;
+                margin: 0;
+                padding: 0;
+            }
+            .page {
+                box-shadow: none;
+                margin: 0;
+                width: 100%;
+                height: 100%;
+            }
+        }
+        .sudoku-grid {
+            display: grid;
+            grid-template-columns: repeat(9, 1fr);
+            border: 2px solid black;
+        }
+        .cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #ccc;
+            font-size: 1.25rem;
+            font-weight: bold;
+            color: #333;
+        }
+        /* 厚邊框區隔 3x3 */
+        .cell:nth-child(3n) { border-right: 2px solid black; }
+        .cell:nth-child(9n) { border-right: 2px solid black; }
+        .cell:nth-child(n+19):nth-child(-n+27),
+        .cell:nth-child(n+46):nth-child(-n+54) { border-bottom: 2px solid black; }
+        .cell:nth-child(n+73):nth-child(-n+81) { border-bottom: 2px solid black; }
+        .cell:nth-child(3n+1) { border-left: none; }
+        .cell:last-child { border-right: 2px solid black; }
+        
+        .page {
+            width: 210mm;
+            min-height: 297mm;
+            padding: 20mm;
+            margin: 10px auto;
+            background: white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans">
+
+    <div class="no-print bg-white p-6 shadow-md sticky top-0 z-10 flex flex-wrap items-center justify-center gap-4">
+        <h1 class="text-xl font-bold text-gray-800">數獨產生器</h1>
+        <div class="flex items-center gap-2">
+            <label class="text-sm">難度：</label>
+            <select id="difficulty" class="border rounded px-2 py-1">
+                <option value="easy">簡單 (45 個提示)</option>
+                <option value="medium" selected>中等 (35 個提示)</option>
+                <option value="hard">困難 (25 個提示)</option>
+            </select>
+        </div>
+        <button onclick="generateNewPuzzles()" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">重新生成</button>
+        <button onclick="window.print()" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition">列印成 A4 PDF</button>
+    </div>
+
+    <div id="puzzles-container" class="page">
+        <!-- 數獨謎題會在這裡生成 -->
+        <div class="grid grid-cols-2 gap-10" id="puzzle-grid"></div>
+    </div>
+
+    <script>
+        // 數獨邏輯生成器
+        class Sudoku {
+            constructor() {
+                this.grid = Array(9).fill().map(() => Array(9).fill(0));
+            }
+
+            isValid(r, c, k) {
+                for (let i = 0; i < 9; i++) {
+                    const m = 3 * Math.floor(r / 3) + Math.floor(i / 3);
+                    const n = 3 * Math.floor(c / 3) + i % 3;
+                    if (this.grid[r][i] == k || this.grid[i][c] == k || this.grid[m][n] == k) return false;
+                }
+                return true;
+            }
+
+            solve() {
+                for (let r = 0; r < 9; r++) {
+                    for (let c = 0; c < 9; c++) {
+                        if (this.grid[r][c] == 0) {
+                            let nums = [1, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - 0.5);
+                            for (let k of nums) {
+                                if (this.isValid(r, c, k)) {
+                                    this.grid[r][c] = k;
+                                    if (this.solve()) return true;
+                                    this.grid[r][c] = 0;
+                                }
+                            }
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+
+            generate(hintsCount) {
+                this.solve();
+                let attempts = 81 - hintsCount;
+                while (attempts > 0) {
+                    let r = Math.floor(Math.random() * 9);
+                    let c = Math.floor(Math.random() * 9);
+                    if (this.grid[r][c] !== 0) {
+                        this.grid[r][c] = 0;
+                        attempts--;
+                    }
+                }
+                return this.grid;
+            }
+        }
+
+        function createSudokuDOM(matrix, index) {
+            const container = document.createElement('div');
+            container.className = 'flex flex-col items-center';
+            
+            const title = document.createElement('h2');
+            title.className = 'mb-2 text-lg font-semibold';
+            title.innerText = `謎題 ${index + 1}`;
+            container.appendChild(title);
+
+            const grid = document.createElement('div');
+            grid.className = 'sudoku-grid w-full';
+            
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.innerText = matrix[r][c] === 0 ? '' : matrix[r][c];
+                    grid.appendChild(cell);
+                }
+            }
+            container.appendChild(grid);
+            return container;
+        }
+
+        function generateNewPuzzles() {
+            const container = document.getElementById('puzzle-grid');
+            container.innerHTML = '';
+            const difficulty = document.getElementById('difficulty').value;
+            
+            let hints = 35;
+            if (difficulty === 'easy') hints = 45;
+            if (difficulty === 'hard') hints = 25;
+
+            // 一頁生成 4 個
+            for (let i = 0; i < 4; i++) {
+                const sdk = new Sudoku();
+                const matrix = sdk.generate(hints);
+                const dom = createSudokuDOM(matrix, i);
+                container.appendChild(dom);
+            }
+        }
+
+        // 初始化
+        window.onload = generateNewPuzzles;
+    </script>
+</body>
+</html>
